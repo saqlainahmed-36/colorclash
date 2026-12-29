@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0e1018">
+<title>Color Clash – 2 Player Card Game</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+:root{--red:#e5383b;--yellow:#f5b700;--green:#2a9d4a;--blue:#1d6fd8;--bg:#0e1018;--panel:#191c28;--text:#f1f2f7;--muted:#9aa0b4;--cw:68px}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none}
+button{font:inherit;cursor:pointer;border:0;touch-action:manipulation}
+.hidden{display:none!important}
+#app{height:100vh;height:100dvh;max-width:520px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;
+  padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+
+#status{display:flex;align-items:center;justify-content:center;gap:8px;padding:8px;font-size:13px;color:var(--muted);flex:none}
+#dot{width:9px;height:9px;border-radius:50%;background:#777}
+#dot.wait{background:var(--yellow);animation:blink 1.2s infinite}
+#dot.on{background:#3ddc6c}
+#dot.off{background:var(--red)}
+@keyframes blink{50%{opacity:.25}}
+
+.btn{padding:13px 24px;border-radius:999px;background:var(--panel);color:var(--text);font-weight:700}
+.btn.primary{background:linear-gradient(135deg,#ff5a5f,#d7262b);box-shadow:0 6px 18px #e5383b55}
+.btn:disabled{opacity:.35;box-shadow:none;cursor:default}
+
+#lobby{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center;overflow:auto}
+#lobby h1{font-size:44px;font-weight:900;font-style:italic;letter-spacing:-1px}
+#lobby h1 span:nth-child(1){color:var(--red)}
+#lobby h1 span:nth-child(2){color:var(--yellow)}
+#lobby p{color:var(--muted);line-height:1.5;max-width:320px}
+#linkBox{width:100%;display:flex;flex-direction:column;gap:12px;align-items:center}
+#link{width:100%;padding:12px;border-radius:12px;border:1px solid #333849;background:var(--panel);color:var(--text);font-size:13px}
+
+#game{flex:1;min-height:0;display:flex;flex-direction:column}
+#top{flex:none;text-align:center;padding:0 12px}
+#oppCards{display:flex;justify-content:center;align-items:center;min-height:48px}
+.mini{width:30px;height:44px;border-radius:5px;border:2px solid #fff;margin-left:-16px;background:var(--back);box-shadow:-2px 0 4px #0006}
+.mini:first-child{margin-left:0}
+#oppInfo{font-size:14px;margin-top:6px;display:flex;justify-content:center;gap:8px;align-items:center}
+.badge{background:var(--yellow);color:#1a1400;font-weight:900;font-size:12px;padding:2px 9px;border-radius:999px;animation:pop .35s}
+@keyframes pop{from{transform:scale(0)}70%{transform:scale(1.25)}}
+#turn{display:inline-block;margin-top:8px;padding:6px 18px;border-radius:999px;background:var(--panel);font-weight:800;font-size:14px;color:var(--muted)}
+#turn.mine{background:#3ddc6c;color:#062611}
+
+#center{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+#piles{display:flex;gap:34px;align-items:center}
+.pile{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+#deck{background:none;padding:0;border-radius:10px}
+#deck .card{box-shadow:3px 3px 0 #565b70,6px 6px 0 #343849}
+#deck.can .card{box-shadow:3px 3px 0 #565b70,6px 6px 0 #343849,0 0 22px 4px #fff9}
+#discardWrap{border:4px solid transparent;border-radius:15px;padding:4px;transition:.25s}
+#colorName{font-weight:800;text-transform:uppercase;letter-spacing:1px}
+#log{min-height:58px;text-align:center;font-size:13px;color:var(--muted);line-height:1.5;padding:0 14px}
+#log div:last-child{color:var(--text);font-weight:700;font-size:15px}
+
+#bottom{flex:none;padding-bottom:8px}
+#actions{display:flex;justify-content:center;gap:12px;min-height:46px}
+#actions .btn{padding:10px 20px}
+#unoBtn{background:var(--yellow);color:#1a1400;font-weight:900;font-style:italic}
+#youBadge{align-self:center}
+#hand{display:flex;overflow-x:auto;padding:26px 16px 12px;scrollbar-width:none}
+#hand::-webkit-scrollbar{display:none}
+#hand .card{margin-left:-14px;transition:transform .18s,filter .18s}
+#hand .card:first-child{margin-left:auto}
+#hand .card:last-child{margin-right:auto}
+#hand .card.playable{transform:translateY(-16px);box-shadow:0 0 0 2px #fff,0 0 18px 4px #fffa}
+#hand .card.dim{filter:brightness(.45) saturate(.7)}
+#hand .card.drawn{box-shadow:0 0 0 3px #3ddc6c,0 0 20px 6px #3ddc6c}
+
+/* Cards */
+.card{--c:#222;width:var(--cw);height:calc(var(--cw)*1.5);flex:none;position:relative;border-radius:10px;background:var(--c);
+  border:4px solid #fff;color:#fff;box-shadow:0 3px 8px #0008;user-select:none;padding:0;display:block;font-weight:900}
+.card.red{--c:var(--red)}.card.yellow{--c:var(--yellow)}.card.green{--c:var(--green)}.card.blue{--c:var(--blue)}.card.wild{--c:#17171d}
+.card .corner{position:absolute;font-size:calc(var(--cw)*.21);line-height:1;text-shadow:1px 1px 0 #0007}
+.card .tl{top:4px;left:5px}
+.card .br{bottom:4px;right:5px;transform:rotate(180deg)}
+.card .gem{position:absolute;left:50%;top:50%;width:calc(var(--cw)*.6);height:calc(var(--cw)*.6);transform:translate(-50%,-50%) rotate(45deg);
+  background:#fff;border-radius:9px;box-shadow:2px 2px 0 #0004}
+.card.wild .gem{background:conic-gradient(from -45deg,var(--red) 25%,var(--blue) 0 50%,var(--green) 0 75%,var(--yellow) 0);border:2px solid #fff}
+.card .mid{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:calc(var(--cw)*.42);color:var(--c)}
+.card.wild .mid{color:#fff;text-shadow:0 0 4px #000,2px 2px 0 #000;font-size:calc(var(--cw)*.36)}
+.card .under{text-decoration:underline}
+:root{--back:linear-gradient(135deg,#242838 0 38%,var(--red) 38% 44%,var(--yellow) 44% 50%,var(--green) 50% 56%,var(--blue) 56% 62%,#242838 62%)}
+.card.back{background:var(--back)}
+
+.modal{position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;z-index:10;padding:20px}
+.sheet{background:var(--panel);border-radius:22px;padding:22px;text-align:center;width:100%;max-width:320px;display:flex;flex-direction:column;gap:16px}
+.colors{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.colors button{height:84px;border-radius:16px;color:#fff;font-weight:900;font-size:18px;border:3px solid #fff;text-shadow:1px 1px 2px #000a}
+#winTitle{font-size:32px}
+
+@media (max-height:660px){
+  :root{--cw:56px}
+  #center{gap:6px}#log{min-height:40px}#log div:first-child:nth-last-child(3){display:none}
+  #hand{padding-top:20px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="status"><span id="dot"></span><span id="statusText">Not connected</span></div>
+
+  <section id="lobby">
+    <h1><span>Color</span> <span>Clash</span></h1>
+    <p id="lobbyMsg">A 2-player card game. Create a room, then send the link to a friend on your Wi-Fi.</p>
+    <button id="createBtn" class="btn primary">Create Room</button>
+    <div id="linkBox" class="hidden">
+      <input id="link" readonly aria-label="Room link">
+      <button id="copyBtn" class="btn primary">Copy Link</button>
+      <p>Keep this page open. The game starts as soon as your friend joins.</p>
+    </div>
+    <button id="retryBtn" class="btn hidden">Retry</button>
+  </section>
+
+  <main id="game" class="hidden">
+    <div id="top">
+      <div id="oppCards"></div>
+      <div id="oppInfo"><span id="oppCount"></span><span id="oppBadge" class="badge hidden">LAST ONE!</span></div>
+      <div id="turn"></div>
+    </div>
+    <div id="center">
+      <div id="piles">
+        <div class="pile">
+          <button id="deck" aria-label="Draw a card"><span class="card back"></span></button>
+          <span id="deckCount"></span>
+        </div>
+        <div class="pile">
+          <div id="discardWrap"></div>
+          <span id="colorName"></span>
+        </div>
+      </div>
+      <div id="log" aria-live="polite"></div>
+    </div>
+    <div id="bottom">
+      <div id="actions">
+        <button id="passBtn" class="btn hidden">Pass Turn</button>
+        <button id="unoBtn" class="btn hidden">LAST ONE!</button>
+        <span id="youBadge" class="badge hidden">LAST ONE!</span>
+        <button id="reconnectBtn" class="btn hidden">Reconnect</button>
+      </div>
+      <div id="hand"></div>
+    </div>
+  </main>
+</div>
+
+<div id="picker" class="modal hidden">
+  <div class="sheet">
+    <h2>Choose a color</h2>
+    <div class="colors">
+      <button data-color="red" style="background:var(--red)">Red</button>
+      <button data-color="yellow" style="background:var(--yellow)">Yellow</button>
+      <button data-color="green" style="background:var(--green)">Green</button>
+      <button data-color="blue" style="background:var(--blue)">Blue</button>
+    </div>
+    <button id="cancelPick" class="btn">Cancel</button>
+  </div>
+</div>
+
+<div id="winModal" class="modal hidden">
+  <div class="sheet">
+    <h2 id="winTitle"></h2>
+    <p id="winSub"></p>
+    <button id="againBtn" class="btn primary">Play Again</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const COLORS = ["red","yellow","green","blue"];
+const PEER_OPTS = { config: { iceServers: [
+  { urls: "stun:stun.l.google.com:19302" },
+  { urls: "stun:stun1.l.google.com:19302" }
+]}};
+
+const roomId = new URLSearchParams(location.search).get("room");
+const isHost = !roomId;
+
+let peer = null, conn = null, lastSeen = 0, linkUp = false;
+let G = null;            // full game state, HOST ONLY
+let view = null;         // what this player is allowed to see
+let logLines = [], logN = 0, pendingWild = null, round = 0;
+
+/* ---------------- Helpers ---------------- */
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const isWild = c => c.color === "wild";
+const label = c => ({skip:"Skip",reverse:"Reverse",draw2:"Draw Two",wild:"Wild",wild4:"Wild Draw Four"})[c.value] || c.value;
+const cardName = c => isWild(c) ? label(c) : cap(c.color) + " " + label(c);
+const symbol = v => ({skip:"⊘",reverse:"⇄",draw2:"+2",wild:"★",wild4:"+4"})[v] || v;
+const canPlay = (card, top, color) => isWild(card) || card.color === color || card.value === top.value;
+
+function setStatus(text, kind){
+  $("statusText").textContent = text;
+  $("dot").className = kind || "";
+}
+
+function randomInt(n){
+  if (window.crypto && crypto.getRandomValues) {
+    const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n;
+  }
+  return Math.floor(Math.random() * n);
+}
+function shuffle(a){
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/* ---------------- Host: rules engine ---------------- */
+function buildDeck(){
+  const deck = []; let id = 0;
+  const add = (color, value) => deck.push({ id: ++id, color, value });
+  for (const color of COLORS) {
+    add(color, "0");
+    for (const v of ["1","2","3","4","5","6","7","8","9","skip","reverse","draw2"]) { add(color, v); add(color, v); }
+  }
+  for (let i = 0; i < 4; i++) { add("wild","wild"); add("wild","wild4"); }
+  return deck;
+}
+
+// Draws up to n cards for player p, recycling the discard pile when needed.
+function drawCards(p, n){
+  const got = [];
+  for (let i = 0; i < n; i++) {
+    if (!G.deck.length) {
+      const top = G.discard.pop();
+      G.deck = shuffle(G.discard);
+      G.discard = [top];
+    }
+    if (!G.deck.length) break;   // every card is already in a hand
+    const c = G.deck.pop();
+    G.hands[p].push(c); got.push(c);
+  }
+  if (G.hands[p].length !== 1) G.called[p] = false;
+  return got;
+}
+
+// Log entries are written once per player's point of view.
+function say(forHost, forJoiner){ G.log = { n: ++G.logN, text: [forHost, forJoiner] }; }
+function sayBy(p, mine, theirs){ p === 0 ? say(mine, theirs) : say(theirs, mine); }
+
+function newRound(){
+  round++;
+  const starter = (round - 1) % 2;
+  G = { deck: shuffle(buildDeck()), discard: [], hands: [[],[]], called: [false,false],
+        turn: starter, color: null, drawnId: null, winner: null, round,
+        logN: G ? G.logN : 0, log: null };
+  for (let i = 0; i < 7; i++) { drawCards(0,1); drawCards(1,1); }
+
+  let first = G.deck.pop();
+  while (isWild(first)) { G.deck.unshift(first); first = G.deck.pop(); }
+  G.discard.push(first);
+  G.color = first.color;
+
+  let note = "";
+  if (first.value === "skip" || first.value === "reverse") {
+    G.turn = 1 - starter; note = " Opening turn skipped.";
+  } else if (first.value === "draw2") {
+    drawCards(starter, 2); G.turn = 1 - starter; note = " Opening player draws 2.";
+  }
+  const text = `Round ${round}: ${cardName(first)} is up.${note}`;
+  say(text, text);
+}
+
+// p: 0 = host, 1 = joiner. Every move is validated here.
+function applyMove(p, move){
+  if (!G || !move) return false;
+
+  if (move.type === "again") {
+    if (G.winner === null) return false;
+    newRound(); return true;
+  }
+  if (G.winner !== null) return false;
+
+  if (move.type === "uno") {
+    if (G.hands[p].length !== 1 || G.called[p]) return false;
+    G.called[p] = true;
+    sayBy(p, "You called LAST ONE!", "Friend called LAST ONE!");
+    return true;
+  }
+  if (p !== G.turn) return false;
+  const other = 1 - p;
+
+  if (move.type === "draw") {
+    if (G.drawnId !== null) return false;
+    const [c] = drawCards(p, 1);
+    G.drawnId = c ? c.id : 0;    // 0 = nothing left to draw
+    if (c) sayBy(p, "You drew a card", "Friend drew a card");
+    else sayBy(p, "No cards left to draw", "No cards left to draw");
+    return true;
+  }
+  if (move.type === "pass") {
+    if (G.drawnId === null) return false;
+    G.drawnId = null; G.turn = other;
+    sayBy(p, "You passed", "Friend passed");
+    return true;
+  }
+  if (move.type === "play") {
+    const i = G.hands[p].findIndex(c => c.id === move.cardId);
+    if (i < 0) return false;
+    const card = G.hands[p][i];
+    if (G.drawnId !== null && card.id !== G.drawnId) return false;
+    if (!canPlay(card, G.discard[G.discard.length-1], G.color)) return false;
+    if (isWild(card) && !COLORS.includes(move.color)) return false;
+
+    G.hands[p].splice(i, 1);
+    G.discard.push(card);
+    G.color = isWild(card) ? move.color : card.color;
+    G.drawnId = null;
+    if (G.hands[p].length !== 1) G.called[p] = false;
+
+    let mine = `You played ${cardName(card)}`, theirs = `Friend played ${cardName(card)}`;
+    if (isWild(card)) { mine += ` → ${cap(move.color)}`; theirs += ` → ${cap(move.color)}`; }
+
+    let again = false;
+    if (card.value === "skip" || card.value === "reverse") {
+      again = true;
+      mine += ". You skipped Friend!"; theirs += ". You were skipped!";
+    } else if (card.value === "draw2" || card.value === "wild4") {
+      const n = drawCards(other, card.value === "draw2" ? 2 : 4).length;
+      again = true;
+      mine += `. Friend draws ${n}!`; theirs += `. You draw ${n}!`;
+    }
+    sayBy(p, mine, theirs);
+
+    if (!G.hands[p].length) G.winner = p;
+    else if (!again) G.turn = other;
+    return true;
+  }
+  return false;
+}
+
+// Only this information ever leaves the host.
+function stateFor(p){
+  const o = 1 - p;
+  return {
+    yourHand: G.hands[p],
+    opponentCardCount: G.hands[o].length,
+    topCard: G.discard[G.discard.length-1],
+    activeColor: G.color,
+    isYourTurn: G.winner === null && G.turn === p,
+    opponentCalledUno: G.called[o],
+    lastAction: { n: G.log.n, text: G.log.text[p] },
+    winner: G.winner === null ? null : (G.winner === p ? "you" : "friend"),
+    // small UI extras, nothing secret
+    youCalledUno: G.called[p],
+    drawnCardId: G.turn === p ? G.drawnId : null,
+    deckCount: G.deck.length,
+    round: G.round
+  };
+}
+
+function send(msg){
+  if (conn && conn.open) { try { conn.send(msg); } catch (e) { console.warn(e); } }
+}
+
+function sync(){
+  send({ type: "state", state: stateFor(1) });
+  showState(stateFor(0));
+}
+
+function act(move){
+  if (!linkUp) return;
+  if (isHost) { if (applyMove(0, move)) sync(); }
+  else send(move);
+}
+
+/* ---------------- Rendering ---------------- */
+function cardEl(card, tag = "div"){
+  const el = document.createElement(tag);
+  el.className = "card " + card.color;
+  const s = symbol(card.value);
+  const u = (s === "6" || s === "9") ? "under" : "";
+  el.innerHTML = `<span class="corner tl ${u}">${s}</span><span class="gem"></span>` +
+                 `<span class="mid ${u}">${s}</span><span class="corner br ${u}">${s}</span>`;
+  el.setAttribute("aria-label", cardName(card));
+  return el;
+}
+
+function showState(s){
+  const prev = view;
+  view = s;
+  if (!prev || prev.round !== s.round) { logLines = []; logN = 0; $("hand").scrollLeft = 0; }
+  if (s.lastAction.n !== logN) {
+    logN = s.lastAction.n;
+    logLines = logLines.concat(s.lastAction.text).slice(-3);
+  }
+  $("lobby").classList.add("hidden");
+  $("game").classList.remove("hidden");
+  render();
+}
+
+function render(){
+  if (!view) return;
+  const s = view;
+  const myTurn = s.isYourTurn && linkUp;
+
+  const opp = $("oppCards");
+  opp.replaceChildren(...Array.from({ length: Math.min(s.opponentCardCount, 14) }, () => {
+    const d = document.createElement("div"); d.className = "mini"; return d;
+  }));
+  $("oppCount").textContent = `Friend: ${s.opponentCardCount} card${s.opponentCardCount === 1 ? "" : "s"}`;
+  $("oppBadge").classList.toggle("hidden", !s.opponentCalledUno);
+  $("turn").textContent = s.winner ? "Round over" : s.isYourTurn ? "YOUR TURN" : "Friend's turn…";
+  $("turn").classList.toggle("mine", s.isYourTurn);
+
+  $("deck").classList.toggle("can", myTurn && s.drawnCardId === null);
+  $("deckCount").textContent = `Draw · ${s.deckCount}`;
+  $("discardWrap").replaceChildren(cardEl(s.topCard));
+  $("discardWrap").style.borderColor = `var(--${s.activeColor})`;
+  $("discardWrap").style.boxShadow = isWild(s.topCard) ? `0 0 24px var(--${s.activeColor})` : "none";
+  $("colorName").textContent = s.activeColor;
+  $("colorName").style.color = `var(--${s.activeColor})`;
+
+  $("log").replaceChildren(...logLines.map(t => {
+    const d = document.createElement("div"); d.textContent = t; return d;
+  }));
+
+  const hand = $("hand"), scroll = hand.scrollLeft;
+  const order = { red:0, yellow:1, green:2, blue:3, wild:4 };
+  const cards = [...s.yourHand].sort((a,b) => order[a.color] - order[b.color] || a.value.localeCompare(b.value));
+  hand.replaceChildren(...cards.map(card => {
+    const el = cardEl(card, "button");
+    const ok = myTurn && canPlay(card, s.topCard, s.activeColor) &&
+               (s.drawnCardId === null || s.drawnCardId === card.id);
+    if (s.isYourTurn) el.classList.add(ok ? "playable" : "dim");
+    if (ok && s.drawnCardId === card.id) el.classList.add("drawn");
+    el.dataset.id = card.id;
+    el.onclick = () => {
+      if (!ok) return;
+      if (isWild(card)) { pendingWild = card.id; $("picker").classList.remove("hidden"); }
+      else act({ type: "play", cardId: card.id });
+    };
+    return el;
+  }));
+  hand.scrollLeft = scroll;
+  if (s.drawnCardId) {
+    const el = hand.querySelector(`[data-id="${s.drawnCardId}"]`);
+    if (el) hand.scrollLeft = el.offsetLeft - hand.offsetLeft - hand.clientWidth / 2 + el.offsetWidth / 2;
+  }
+
+  $("passBtn").classList.toggle("hidden", !(myTurn && s.drawnCardId !== null));
+  const one = s.yourHand.length === 1 && !s.winner;
+  $("unoBtn").classList.toggle("hidden", !(one && !s.youCalledUno));
+  $("unoBtn").disabled = !linkUp;
+  $("youBadge").classList.toggle("hidden", !(one && s.youCalledUno));
+  $("reconnectBtn").classList.toggle("hidden", isHost || linkUp);
+
+  if (!myTurn || !s.yourHand.some(c => c.id === pendingWild)) closePicker();
+
+  $("winModal").classList.toggle("hidden", !s.winner);
+  if (s.winner) {
+    $("winTitle").textContent = s.winner === "you" ? "🎉 You win!" : "Friend wins!";
+    $("winSub").textContent = linkUp ? (s.winner === "you" ? "You emptied your hand first." : "Ready for a rematch?")
+                                     : "Peer disconnected.";
+    $("againBtn").disabled = !linkUp;
+  }
+}
+
+function closePicker(){ pendingWild = null; $("picker").classList.add("hidden"); }
+
+/* ---------------- Networking ---------------- */
+function setLink(up){
+  if (up === linkUp) return;
+  linkUp = up;
+  if (up) setStatus("Connected!", "on");
+  else setStatus("Peer Disconnected", "off");
+  render();
+}
+
+function wire(c){
+  conn = c;
+  c.on("data", msg => {
+    if (c !== conn || !msg) return;
+    lastSeen = Date.now();
+    setLink(true);
+    if (msg.type === "ping") return;
+    if (isHost) { if (applyMove(1, msg)) sync(); }
+    else if (msg.type === "state") showState(msg.state);
+    else if (msg.type === "full") {
+      c.full = true; c.close();
+      showError("That room already has two players.");
+    }
+  });
+  const gone = () => { if (c === conn && !c.full) setLink(false); };
+  c.on("close", gone);
+  c.on("error", gone);
+}
+
+// Heartbeat: catches closed tabs and locked phones faster than WebRTC does.
+setInterval(() => {
+  if (!conn || !conn.open) return;
+  send({ type: "ping" });
+  if (linkUp && Date.now() - lastSeen > 7000) setLink(false);
+}, 2000);
+
+function makePeer(){
+  if (typeof Peer === "undefined") {
+    showError("Couldn't load PeerJS. Check your internet connection and reload.");
+    return null;
+  }
+  const p = new Peer(PEER_OPTS);
+  // Phones often drop the signalling socket while in the background.
+  p.on("disconnected", () => setTimeout(() => { if (!p.destroyed && p.disconnected) p.reconnect(); }, 1500));
+  p.on("error", err => {
+    console.warn(err.type, err);
+    if (err.type === "peer-unavailable") showError("Room not found. Ask your friend to keep their page open, or send a new link.");
+    else if (!linkUp && err.type !== "network") showError("Connection error: " + err.type);
+    else if (!linkUp) setStatus("Network problem, retrying…", "off");
+  });
+  return p;
+}
+
+function showError(text){
+  setStatus(text, "off");
+  if (!view) {
+    $("lobbyMsg").textContent = text;
+    $("retryBtn").classList.remove("hidden");
+  }
+}
+
+/* Host */
+function createRoom(){
+  $("createBtn").disabled = true;
+  setStatus("Creating room…", "wait");
+  peer = makePeer();
+  if (!peer) return;
+  peer.on("open", id => {
+    const url = new URL(location.href);
+    url.search = "?room=" + encodeURIComponent(id);
+    url.hash = "";
+    $("link").value = url.href;
+    $("createBtn").classList.add("hidden");
+    $("linkBox").classList.remove("hidden");
+    $("retryBtn").classList.add("hidden");
+    if (!linkUp) setStatus("Waiting for Friend...", "wait");
+    if (location.protocol === "file:" || ["localhost","127.0.0.1"].includes(location.hostname)) {
+      $("lobbyMsg").textContent = "Heads up: this link only works on this device. Open the page from a web address or your computer's Wi-Fi IP instead.";
+    }
+  });
+  peer.on("connection", c => {
+    const token = c.metadata && c.metadata.token;
+    const busy = conn && conn.open && Date.now() - lastSeen < 7000;
+    if (busy && token !== conn.metadata.token) {
+      c.on("open", () => { c.send({ type: "full" }); setTimeout(() => c.close(), 500); });
+      return;
+    }
+    c.on("open", () => {
+      const old = conn;
+      const samePlayer = old && old.metadata.token === token;
+      wire(c);
+      if (old && old !== c) old.close();
+      lastSeen = Date.now();
+      linkUp = false; setLink(true);
+      if (!G || !samePlayer) newRound();  // same friend rejoining resumes the game
+      sync();
+    });
+  });
+}
+
+/* Joiner */
+let token;
+try {
+  token = sessionStorage.getItem("cc-token");
+  if (!token) { token = Math.random().toString(36).slice(2); sessionStorage.setItem("cc-token", token); }
+} catch (e) { token = Math.random().toString(36).slice(2); }
+
+function connectToHost(){
+  if (!peer || peer.destroyed) return startJoin();
+  if (peer.disconnected) return peer.reconnect();   // "open" fires again and calls us back
+  setStatus("Connecting…", "wait");
+  $("retryBtn").classList.add("hidden");
+  const c = peer.connect(roomId, { reliable: true, metadata: { token } });
+  if (!c) return;
+  wire(c);
+  c.on("open", () => { lastSeen = Date.now(); linkUp = false; setLink(true); });
+  setTimeout(() => {
+    if (c === conn && !c.open) showError("Couldn't connect. Check both phones are on the same Wi-Fi (not a guest network).");
+  }, 15000);
+}
+
+function startJoin(){
+  setStatus("Connecting…", "wait");
+  peer = makePeer();
+  if (!peer) return;
+  peer.on("open", () => { if (!linkUp) connectToHost(); });
+}
+
+/* ---------------- UI events ---------------- */
+$("createBtn").onclick = createRoom;
+$("copyBtn").onclick = async () => {
+  const input = $("link");
+  let ok = false;
+  try { await navigator.clipboard.writeText(input.value); ok = true; }
+  catch (e) {  // clipboard API is unavailable on plain http:// LAN addresses
+    input.select(); input.setSelectionRange(0, 9999);
+    ok = document.execCommand("copy");
+  }
+  $("copyBtn").textContent = ok ? "Copied ✓" : "Press and hold the link to copy";
+  setTimeout(() => $("copyBtn").textContent = "Copy Link", 2000);
+};
+$("retryBtn").onclick = () => { if (isHost) location.reload(); else connectToHost(); };
+$("reconnectBtn").onclick = () => connectToHost();
+$("deck").onclick = () => { if (view && view.isYourTurn && view.drawnCardId === null) act({ type: "draw" }); };
+$("passBtn").onclick = () => act({ type: "pass" });
+$("unoBtn").onclick = () => act({ type: "uno" });
+$("againBtn").onclick = () => act({ type: "again" });
+$("cancelPick").onclick = closePicker;
+document.querySelectorAll("[data-color]").forEach(b => b.onclick = () => {
+  const cardId = pendingWild;
+  closePicker();
+  if (cardId !== null) act({ type: "play", cardId, color: b.dataset.color });
+});
+
+if (!isHost) {
+  $("createBtn").classList.add("hidden");
+  $("lobbyMsg").textContent = "Joining your friend's game…";
+  startJoin();
+}
+</script>
+</body>
+</html>
